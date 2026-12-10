@@ -58,7 +58,7 @@ window.MXLPlugins["stills"] = {
         return out;
       },
       actions:[{id:'show', label:T('plugin.stills.pick','Choisir'), primary:true}],
-      onAction:(id, m)=>{ selected = m.path; choose(); ml.markCurrent ? ml.markCurrent() : ml.render(); },   // repère seul : render() rechargeait toutes les vignettes
+      onAction:(id, m)=>{ if(auxTake(m.path, frameNow())) return; selected = m.path; choose(); ml.markCurrent ? ml.markCurrent() : ml.render(); },   // repère seul : render() rechargeait toutes les vignettes
       current:()=>selected,
       imageFormat:()=>(outFmt.w ? {w:outFmt.w, h:outFmt.h} : undefined),   // l'éditeur d'image propose le format de SORTIE
       hint:T('plugin.stills.lib_hint3','Double-clic ou « Choisir » : l\'image passe en PREVIEW (TAKE pour l\'antenne ; en mode « Take direct », elle part aussitôt). Un fichier de l\'ordinateur se dépose sur l\'écran PREVIEW, ici (onglet Base) ou dans une case de grille en préparation. Glisser une image sur un bin : l\'y ranger.'),
@@ -223,7 +223,7 @@ window.MXLPlugins["stills"] = {
     if(this._popClose) document.removeEventListener('mousedown', this._popClose, true);
     this._popClose = popClose; document.addEventListener('mousedown', popClose, true);
     el.querySelectorAll('.stl-pop-body').forEach(b => b.addEventListener('click', e => { if(e.target.closest('button')) b.parentElement.open = false; }));
-    el.addEventListener('keydown', e => { if(e.key === 'Escape') pops.forEach(d => d.open = false); });
+    el.addEventListener('keydown', e => { if(e.key === 'Escape'){ pops.forEach(d => d.open = false); auxArm(0); } });
     const direct = () => !!($('.stl-direct') && $('.stl-direct').checked);
     const params = () => ({
       file: selected, folder: selected.includes('/') ? selected.slice(0, selected.lastIndexOf('/')) : '',
@@ -500,6 +500,7 @@ window.MXLPlugins["stills"] = {
         if(path){ c.local_path = path; loadGrid(); }
       }
       if(!path) return;
+      if(auxTake(path, {fit:c.fit, x:c.x, y:c.y, size:c.size})) return;
       selected = path;
       setFit(c.fit || 'fit'); $('.stl-x').value = c.x || 0; $('.stl-y').value = c.y || 0; $('.stl-size').value = c.size || 100;
       if(ml.markCurrent) ml.markCurrent();
@@ -718,6 +719,7 @@ window.MXLPlugins["stills"] = {
     // ── Sorties AUX (2026-11-14) : 0 à 4 selon le réglage du conteneur, en petit dans le coin. Chacune
     // garde l'image qu'on y dépose (bibliothèque, case de grille, ou la preview) — coupe franche.
     const AX = {n:-1, gen:[]};
+    let auxArmed = 0;                      // AUX waiting for the next image chosen (0 = none)
     const auxBox = $('.stl-aux');
     async function auxPost(n, body){
       try{
@@ -737,8 +739,9 @@ window.MXLPlugins["stills"] = {
               <button type="button" data-aux-pv title="${escH(T('plugin.stills.aux_from_pv','Mettre l\'image de la preview sur cette sortie'))}">${escH(T('plugin.stills.aux_pv','PVW'))}</button>
               <button type="button" data-aux-clear aria-label="${escH(T('plugin.stills.aux_clear','Vider la sortie (noir)'))}">✕</button>
             </figcaption>
-            <div class="stl-screen stl-aux-scr"><img alt="" hidden><span class="stl-empty">${escH(T('plugin.stills.aux_drop','Glisser une image ici'))}</span></div></figure>`).join('');
+            <div class="stl-screen stl-aux-scr" title="${escH(T('plugin.stills.aux_arm_tip','Toucher, puis toucher une image\u00a0: elle va sur cette sortie'))}"><img alt="" hidden><span class="stl-empty">${escH(T('plugin.stills.aux_drop','Glisser une image ici'))}</span></div></figure>`).join('');
         auxLayout();
+        auxArm(auxArmed <= n ? auxArmed : 0);
       }
       (s.aux || []).forEach((fr, i) => {
         const fig = auxBox.querySelector(`[data-aux="${i + 1}"]`); if(!fig) return;
@@ -756,7 +759,21 @@ window.MXLPlugins["stills"] = {
       const n = +fig.dataset.aux;
       if(e.target.closest('[data-aux-pv]')) auxPost(n, {from:'preview'});
       else if(e.target.closest('[data-aux-clear]')) auxPost(n, {file:''});
+      else if(e.target.closest('.stl-aux-scr')) auxArm(auxArmed === n ? 0 : n);
     });
+    // Touch (asked 2026-12-10): dragging onto an AUX is hard with a finger. Tap the AUX screen: it
+    // blinks; the next image chosen (library or grid cell) goes to that AUX, then it disarms and
+    // choices go to PREVIEW / PROGRAMME again. A second tap on it, or Escape, disarms.
+    function auxArm(n){
+      auxArmed = n;
+      auxBox.querySelectorAll('[data-aux]').forEach(f => f.classList.toggle('is-armed', +f.dataset.aux === n));
+    }
+    function auxTake(file, frame){
+      if(!auxArmed || !file) return false;
+      const n = auxArmed; auxArm(0);
+      auxPost(n, Object.assign({file}, frame));
+      return true;
+    }
     const auxAccepts = dt => [...(dt.types || [])].some(t => ['application/x-stills-cell', 'application/x-bobi-media', 'application/x-bobi-asset'].includes(t));
     auxBox.addEventListener('dragover', e => {
       const fig = e.target.closest('[data-aux]'); if(!fig || !auxAccepts(e.dataTransfer)) return;
@@ -789,6 +806,7 @@ window.MXLPlugins["stills"] = {
       if(t && t.closest && (t.closest('input,textarea,select,[contenteditable="true"],dialog') || (t !== document.body && !el.contains(t) && t.closest('[role="dialog"],.modal')))) return;
       if(document.querySelector('dialog[open]')) return;
       const k = e.key, go = f => { e.preventDefault(); f(); };
+      if(k === 'Escape' && auxArmed) return go(() => auxArm(0));
       // « / » : the library search (2026-11-22). Grid view folds the library: back to it first.
       if(k === '/') return go(() => { if(G.view === 'grid' && !G.prep) setView('lib'); ml.focusSearch && ml.focusSearch(); });
       // Vue Grille : pavé numérique 1 à 9 et 0 = cases 1 à 10 ; flèches = case voisine.

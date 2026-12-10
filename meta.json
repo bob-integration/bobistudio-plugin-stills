@@ -1,7 +1,10 @@
 {
-  "version": "0.19.39",
-  "date": "2026-11-26",
+  "version": "0.19.40",
+  "date": "2026-12-10",
   "changes": {
+    "Image vers un AUX au toucher (0.19.40)": [
+      "Toucher l'écran d'un AUX l'arme : il clignote, et la prochaine image choisie (bibliothèque ou case de grille) part sur cet AUX avec son cadrage. L'AUX se désarme aussitôt ; un second toucher ou Échap annule."
+    ],
     "TAKE / CUT centrés sur les écrans (0.19.39)": [
       "Écrans réduits, l'info de PROGRAMME sur deux lignes rehaussait TAKE et CUT. Ils restent désormais centrés sur la hauteur des écrans, à toutes les tailles."
     ],
